@@ -5,14 +5,43 @@ import { parse } from 'yaml';
 const workflow = parse(
   readFileSync(resolve(__dirname, '../../.github/workflows/deploy.yml'), 'utf8'),
 );
+const infraPackage = JSON.parse(
+  readFileSync(resolve(__dirname, '../package.json'), 'utf8'),
+);
+const jestConfig = require('../jest.config.js');
 
 describe('GitHub Actions deployment workflow', () => {
   const deployJob = workflow.jobs.deploy;
   const steps = deployJob.steps;
 
+  test('runs tests with source coverage collection and enforced thresholds', () => {
+    expect(infraPackage.scripts['test:coverage']).toBe('jest --coverage');
+    expect(jestConfig.collectCoverageFrom).toContain('lib/**/*.ts');
+    expect(jestConfig.coverageThreshold.global).toEqual({
+      branches: 100,
+      functions: 100,
+      lines: 100,
+      statements: 100,
+    });
+  });
+
   test('runs on main pushes and manual dispatches', () => {
     expect(workflow.on.push.branches).toContain('main');
     expect(workflow.on.workflow_dispatch).toBeDefined();
+  });
+
+  test('uses Node 22 and caches both dependency lockfiles', () => {
+    const setupNodeStep = steps.find(
+      (step: { uses?: string }) => step.uses === 'actions/setup-node@v4',
+    );
+
+    expect(setupNodeStep?.with).toMatchObject({
+      'node-version': 22,
+      cache: 'npm',
+    });
+    expect(setupNodeStep?.with['cache-dependency-path'].trim()).toBe(
+      'fortiget-client/package-lock.json\ninfra/package-lock.json',
+    );
   });
 
   test('uses GitHub OIDC with read-only repository access', () => {
@@ -44,11 +73,14 @@ describe('GitHub Actions deployment workflow', () => {
       ['fortiget-client', 'npm run lint'],
       ['infra', 'npm ci'],
       ['infra', 'npm run build'],
-      ['infra', 'npm test'],
+      ['infra', 'npm run test:coverage'],
       ['infra', 'npx cdk synth'],
       ['infra', 'npx cdk deploy --require-approval never'],
     ]);
 
+    const synthIndex = steps.findIndex(
+      (step: { run?: string }) => step.run === 'npx cdk synth',
+    );
     const credentialsIndex = steps.findIndex(
       (step: { uses?: string }) =>
         step.uses?.startsWith('aws-actions/configure-aws-credentials@'),
@@ -57,7 +89,11 @@ describe('GitHub Actions deployment workflow', () => {
       (step: { run?: string }) =>
         step.run === 'npx cdk deploy --require-approval never',
     );
-    expect(credentialsIndex).toBeGreaterThan(0);
+    expect(deployJob.concurrency).toEqual({
+      group: 'deploy-production',
+      'cancel-in-progress': false,
+    });
+    expect(credentialsIndex).toBeGreaterThan(synthIndex);
     expect(credentialsIndex).toBeLessThan(deployIndex);
   });
 });

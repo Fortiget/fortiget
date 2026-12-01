@@ -26,7 +26,7 @@ npm run build
 cd ../infra
 npm install
 npm run build
-npm test
+npm run test:coverage
 npx cdk synth
 ```
 

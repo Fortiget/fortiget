@@ -51,7 +51,7 @@ jobs:
 
       - name: Test infrastructure
         working-directory: infra
-        run: npm test
+        run: npm run test:coverage
 
       - name: Synthesize CDK template
         working-directory: infra

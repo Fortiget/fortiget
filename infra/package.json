@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "scripts": {
     "build": "tsc",
-    "test": "jest"
+    "test": "jest",
+    "test:coverage": "jest --coverage"
   },
   "devDependencies": {
     "@swc/core": "^1.15.0",
