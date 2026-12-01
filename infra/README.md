@@ -1,44 +1,49 @@
-# Fortiget full-stack CDK app
+# Fortiget AWS infrastructure
 
-This project deploys a small serverless full-stack app:
+This CDK app contains deployment infrastructure for the existing client:
 
-- A private S3 bucket serves the static site through CloudFront.
-- CloudFront forwards `/api/*` requests to an API Gateway HTTP API.
-- A TypeScript Lambda handles item listing, creation, and deletion.
-- DynamoDB stores items with on-demand billing.
+- A private S3 bucket for the built client.
+- CloudFront with Origin Access Control and HTTPS.
+- A bucket deployment that publishes `fortiget-client/dist`.
 
-There is no sign-in, user table, or separate AWS account user to create.
-The website and item API are public, so anyone with the URL can view and change
-items. Do not store private data in this sample.
+The client source stays in `fortiget-client`. The backup scripts remain in
+`scripts`; this stack does not create an API, Lambda backend, database, or users.
 
 ## Requirements
 
 - Node.js 22 or later
-- An AWS account and credentials available to the AWS CDK CLI
+- AWS credentials configured for the CDK CLI
 
-## Run locally
+## Build and validate
 
-From this directory:
+From the repository root:
 
 ```sh
+cd fortiget-client
+npm install
+npm run build
+
+cd ../infra
 npm install
 npm run build
 npm test
 npx cdk synth
 ```
 
+Build the client before synthesizing or deploying the stack so
+`fortiget-client/dist` exists.
+
 ## Deploy
 
-Bootstrap the account and region once, then deploy:
+From `infra/`, bootstrap the account and region once, then deploy:
 
 ```sh
 npx cdk bootstrap
 npx cdk deploy
 ```
 
-Open the `WebsiteUrl` output to use the app. CloudFront can take a few minutes
-to finish its first deployment.
+Open the `WebsiteUrl` output after deployment. CloudFront can take a few
+minutes to finish its first deployment.
 
-The sample uses disposable resources. `npx cdk destroy` removes the stack,
-including the DynamoDB table and website contents. CloudFront and other AWS
-resources can incur charges while deployed.
+`npx cdk destroy` removes the stack and the deployed client files. AWS resources
+can incur charges while deployed.
