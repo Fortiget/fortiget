@@ -4,7 +4,19 @@ import { InfraStack } from '../lib/infra-stack';
 
 describe('InfraStack', () => {
   const app = new cdk.App();
-  const template = Template.fromStack(new InfraStack(app, 'TestStack'));
+  const stack = new InfraStack(app, 'TestStack');
+  const template = Template.fromStack(stack);
+
+  test('groups infrastructure under focused top-level constructs', () => {
+    expect(stack.node.tryFindChild('Website')).toBeDefined();
+    expect(stack.node.tryFindChild('FileStorage')).toBeDefined();
+    expect(
+      stack.node.tryFindChild('FileClassifier')?.node.tryFindChild('Function'),
+    ).toBeDefined();
+    expect(
+      stack.node.tryFindChild('CatalogApi')?.node.tryFindChild('Function'),
+    ).toBeDefined();
+  });
 
   test('stores configuration files in a private encrypted bucket retained on destroy', () => {
     template.hasResource('AWS::S3::Bucket', {
