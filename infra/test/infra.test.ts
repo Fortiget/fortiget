@@ -6,7 +6,7 @@ describe('InfraStack', () => {
   const app = new cdk.App();
   const template = Template.fromStack(new InfraStack(app, 'TestStack'));
 
-  test('hosts a private static site behind CloudFront', () => {
+  test('hosts the built client privately behind CloudFront', () => {
     template.hasResourceProperties('AWS::S3::Bucket', {
       PublicAccessBlockConfiguration: {
         BlockPublicAcls: true,
@@ -16,24 +16,11 @@ describe('InfraStack', () => {
       },
     });
     template.resourceCountIs('AWS::CloudFront::Distribution', 1);
+    template.resourceCountIs('Custom::CDKBucketDeployment', 1);
   });
 
-  test('routes item CRUD requests to a Lambda API and DynamoDB', () => {
-    template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
-      ProtocolType: 'HTTP',
-    });
-    template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
-      RouteKey: 'GET /api/items',
-    });
-    template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
-      RouteKey: 'POST /api/items',
-    });
-    template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
-      RouteKey: 'DELETE /api/items/{id}',
-    });
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      Runtime: 'nodejs22.x',
-    });
-    template.resourceCountIs('AWS::DynamoDB::GlobalTable', 1);
+  test('does not provision an application backend or database', () => {
+    template.resourceCountIs('AWS::ApiGatewayV2::Api', 0);
+    template.resourceCountIs('AWS::DynamoDB::GlobalTable', 0);
   });
 });
