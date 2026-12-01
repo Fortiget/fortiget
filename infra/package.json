@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "scripts": {
     "build": "tsc",
-    "test": "jest"
+    "test": "jest",
+    "test:coverage": "jest --coverage"
   },
   "devDependencies": {
     "@swc/core": "^1.15.0",
@@ -13,7 +14,8 @@
     "aws-cdk": "2.1149.0",
     "jest": "^30",
     "tsx": "^4.23.0",
-    "typescript": "~7.0.2"
+    "typescript": "~7.0.2",
+    "yaml": "^2.9.1"
   },
   "dependencies": {
     "aws-cdk-lib": "^2.277.0",

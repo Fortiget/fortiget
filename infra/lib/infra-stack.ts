@@ -1,42 +1,39 @@
-import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
-import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
-import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
-import * as s3 from 'aws-cdk-lib/aws-s3';
-import * as s3deploy from 'aws-cdk-lib/aws-s3-deployment';
 import { Construct } from 'constructs';
+import { CatalogApi } from './constructs/catalog-api';
+import { FileClassifier } from './constructs/file-classifier';
+import { FileStorage } from './constructs/file-storage';
+import { Website } from './constructs/website';
 
 export class InfraStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
     super(scope, id, props);
 
-    const siteBucket = new s3.Bucket(this, 'SiteBucket', {
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      autoDeleteObjects: true,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    const bedrockModelId = new cdk.CfnParameter(this, 'BedrockModelId', {
+      type: 'String',
+      default: 'amazon.nova-micro-v1:0',
+      description: 'Bedrock foundation model ID available in the deployment region.',
+      allowedPattern: '^[A-Za-z0-9._:-]+$',
     });
 
-    const distribution = new cloudfront.Distribution(this, 'SiteDistribution', {
-      defaultRootObject: 'index.html',
-      defaultBehavior: {
-        origin: origins.S3BucketOrigin.withOriginAccessControl(siteBucket),
-        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
-      },
+    const website = new Website(this, 'Website');
+    const fileStorage = new FileStorage(this, 'FileStorage');
+    new FileClassifier(this, 'FileClassifier', {
+      filesBucket: fileStorage.filesBucket,
+      fileCatalog: fileStorage.fileCatalog,
+      bedrockModelId: bedrockModelId.valueAsString,
     });
 
-    new s3deploy.BucketDeployment(this, 'DeployClient', {
-      sources: [
-        s3deploy.Source.asset(path.join(__dirname, '../../fortiget-client/dist')),
-      ],
-      destinationBucket: siteBucket,
-      distribution,
-      distributionPaths: ['/*'],
+    const catalogApi = new CatalogApi(this, 'CatalogApi', {
+      fileCatalog: fileStorage.fileCatalog,
+      websiteOrigin: `https://${website.distribution.distributionDomainName}`,
     });
 
     new cdk.CfnOutput(this, 'WebsiteUrl', {
-      value: `https://${distribution.distributionDomainName}`,
+      value: `https://${website.distribution.distributionDomainName}`,
+    });
+    new cdk.CfnOutput(this, 'ApiUrl', {
+      value: catalogApi.api.apiEndpoint,
     });
   }
 }
