@@ -47,3 +47,27 @@ minutes to finish its first deployment.
 
 `npx cdk destroy` removes the stack and the deployed client files. AWS resources
 can incur charges while deployed.
+
+## GitHub Actions deployment
+
+`../.github/workflows/deploy.yml` builds and tests the client and infrastructure,
+then deploys on pushes to `main` or a manual workflow run. Configure these
+repository settings:
+
+- Variable `AWS_REGION`: the AWS deployment region.
+- Secret `AWS_DEPLOY_ROLE_ARN`: the ARN of an AWS role trusted by GitHub's OIDC
+  provider for `repo:TZIKADA/fortiget:ref:refs/heads/main`.
+
+Run manual deployments from the `main` branch so the role trust condition
+matches.
+
+The role must be allowed to assume the CDK bootstrap deployment and asset
+publishing roles. Bootstrap the target account and region once before the first
+workflow deployment, using an administrator credential:
+
+```sh
+npx cdk bootstrap aws://ACCOUNT_ID/REGION
+```
+
+The workflow uses short-lived OIDC credentials; it does not require long-lived
+AWS access keys in GitHub.
