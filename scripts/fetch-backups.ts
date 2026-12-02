@@ -1,9 +1,10 @@
 import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, rm } from 'node:fs/promises';
-import http, { type IncomingMessage } from 'node:http';
-import https from 'node:https';
-import path from 'node:path';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { request as httpsRequest } from 'node:https';
+import { dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
 
 interface BackupConfig {
   user: string;
@@ -36,10 +37,9 @@ interface PartialBackupConfig {
   passwords?: Record<string, string>;
 }
 
-const scriptDirectory = path.dirname(
-  path.resolve(process.argv[1] ?? process.cwd()),
-);
-const defaultConfigPath = path.join(
+const scriptDirectory = dirname(resolve(process.argv[1] ?? process.cwd()));
+const scriptFilename = fileURLToPath(import.meta.url);
+const defaultConfigPath = join(
   scriptDirectory,
   'config',
   'fortiget.json',
@@ -216,7 +216,7 @@ async function readConfigFile(
   try {
     contents = await readFile(configPath, 'utf8');
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = errorMessage(error);
     throw new Error(`Failed to read config file ${configPath}: ${detail}`);
   }
 
@@ -229,7 +229,7 @@ async function readConfigFile(
   return parseConfig(parsed, configPath);
 }
 
-function mergeConfig(
+export function mergeConfig(
   defaults: PartialBackupConfig,
   custom: PartialBackupConfig,
 ): BackupConfig {
@@ -301,12 +301,12 @@ function sendRequest(
     const onResponse = (response: IncomingMessage) => resolve(response);
     const request =
       url.protocol === 'https:'
-        ? https.request(
+        ? httpsRequest(
             url,
             { method, headers, rejectUnauthorized: false },
             onResponse,
           )
-        : http.request(url, { method, headers }, onResponse);
+        : httpRequest(url, { method, headers }, onResponse);
     request.once('error', reject);
     if (body !== undefined) request.write(body);
     request.end();
@@ -321,7 +321,7 @@ function consumeResponse(response: IncomingMessage): Promise<void> {
   });
 }
 
-async function assertRequestSucceeded(
+export async function assertRequestSucceeded(
   response: IncomingMessage,
   operation: string,
 ): Promise<void> {
@@ -382,7 +382,7 @@ async function fetchDevice(
   }
 }
 
-function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -412,7 +412,7 @@ async function main(args: string[]): Promise<void> {
     try {
       targets = await readFile(options.target, 'utf8');
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = errorMessage(error);
       throw new Error(`Failed to read target file ${options.target}: ${detail}`);
     }
     devices = targets
@@ -435,7 +435,7 @@ async function main(args: string[]): Promise<void> {
     if (!device) continue;
     const deviceUser = config.users[device] || user;
     const devicePassword = config.passwords[device] || password;
-    const outputFile = path.join(
+    const outputFile = join(
       options.output || config.outputDir,
       outputName(device),
     );
@@ -457,7 +457,17 @@ async function main(args: string[]): Promise<void> {
   if (failCount > 0) process.exitCode = 1;
 }
 
-void main(process.argv.slice(2)).catch((error: unknown) => {
-  console.error(`Error: ${errorMessage(error)}`);
-  process.exitCode = 1;
-});
+export function runCliIfInvoked(
+  argvPath: string | undefined,
+  filename: string,
+  args: string[],
+): Promise<void> {
+  if (!argvPath || resolve(argvPath) !== filename) return Promise.resolve();
+
+  return main(args).catch((error: unknown) => {
+    console.error(`Error: ${errorMessage(error)}`);
+    process.exitCode = 1;
+  });
+}
+
+runCliIfInvoked(process.argv[1], scriptFilename, process.argv.slice(2));
