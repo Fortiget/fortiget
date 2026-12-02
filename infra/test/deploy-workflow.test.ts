@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'yaml';
+import jestConfig from '../jest.config.ts';
 
 const workflow = parse(
   readFileSync(resolve(__dirname, '../../.github/workflows/deploy.yml'), 'utf8'),
@@ -15,16 +16,14 @@ const readVerificationWorkflow = () =>
 const infraPackage = JSON.parse(
   readFileSync(resolve(__dirname, '../package.json'), 'utf8'),
 );
-const jestConfig = require('../jest.config.js');
-
 describe('GitHub Actions deployment workflow', () => {
   const deployJob = workflow.jobs.deploy;
   const steps = deployJob.steps;
 
   test('runs tests with source coverage collection and enforced thresholds', () => {
     expect(infraPackage.scripts['test:coverage']).toBe('jest --coverage');
-    expect(jestConfig.collectCoverageFrom).toContain('lib/**/*.ts');
-    expect(jestConfig.coverageThreshold.global).toEqual({
+    expect(jestConfig.collectCoverageFrom).toContain('lambda/**/*.ts');
+    expect(jestConfig.coverageThreshold?.global).toEqual({
       branches: 100,
       functions: 100,
       lines: 100,

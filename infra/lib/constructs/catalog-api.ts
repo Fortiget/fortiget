@@ -3,11 +3,12 @@ import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
+import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Construct } from 'constructs';
 import { join } from 'node:path';
 
 export interface CatalogApiProps {
-  fileCatalog: dynamodb.Table;
+  taskCatalog: dynamodb.Table;
   websiteOrigin: string;
 }
 
@@ -17,28 +18,25 @@ export class CatalogApi extends Construct {
   constructor(scope: Construct, id: string, props: CatalogApiProps) {
     super(scope, id);
 
-    const catalogFunction = new lambda.Function(this, 'Function', {
+    const catalogFunction = new nodejs.NodejsFunction(this, 'Function', {
       runtime: lambda.Runtime.NODEJS_22_X,
       handler: 'index.handler',
-      code: lambda.Code.fromAsset(
-        join(__dirname, '../../lambda/catalog-api'),
-      ),
+      entry: join(__dirname, '../../lambda/catalog-api/index.ts'),
+      bundling: {
+        externalModules: [
+          '@aws-sdk/client-dynamodb',
+          '@aws-sdk/lib-dynamodb',
+        ],
+      },
       environment: {
-        FILE_CATALOG_TABLE_NAME: props.fileCatalog.tableName,
-        CATALOG_INDEX_NAME: 'ByCategory',
+        TASK_CATALOG_TABLE_NAME: props.taskCatalog.tableName,
       },
     });
 
     catalogFunction.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: ['dynamodb:Query'],
-        resources: [`${props.fileCatalog.tableArn}/index/ByCategory`],
-      }),
-    );
-    catalogFunction.addToRolePolicy(
-      new iam.PolicyStatement({
         actions: ['dynamodb:Scan'],
-        resources: [props.fileCatalog.tableArn],
+        resources: [props.taskCatalog.tableArn],
       }),
     );
 
@@ -54,12 +52,7 @@ export class CatalogApi extends Construct {
       catalogFunction,
     );
     this.api.addRoutes({
-      path: '/files',
-      methods: [apigwv2.HttpMethod.GET],
-      integration: catalogIntegration,
-    });
-    this.api.addRoutes({
-      path: '/categories',
+      path: '/tasks',
       methods: [apigwv2.HttpMethod.GET],
       integration: catalogIntegration,
     });

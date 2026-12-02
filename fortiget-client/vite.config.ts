@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     coverage: {
-      include: ['src/App.jsx', 'src/main.jsx'],
+      include: ['src/App.tsx', 'src/main.tsx'],
       thresholds: {
         statements: 100,
         branches: 100,

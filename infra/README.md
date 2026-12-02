@@ -1,34 +1,84 @@
 # Fortiget AWS infrastructure
 
-This CDK app defines the AWS deployment foundation for Fortiget. It hosts the
-existing `fortiget-client` and provisions a minimal server-side catalog
-architecture:
+This CDK app hosts the existing `fortiget-client` and provisions the backend
+foundation for private configuration recommendations:
 
 - A private S3 bucket and CloudFront distribution for the client.
-- A separate private S3 bucket for configuration files.
-- A retained, on-demand DynamoDB catalog with a category index.
-- An S3 upload-triggered Lambda boundary for file classification, with
-  permission to read uploaded objects, write catalog records, and invoke one
-  configured Amazon Bedrock model.
-- A read-only HTTP API with `GET /files` and `GET /categories`, restricted by
-  CORS to the CloudFront website origin.
+- A private `FilesBucket` for candidate configs and a baseline config.
+- A separate private `TasksBucket` for task descriptions.
+- Retained, on-demand DynamoDB tables for public task metadata and private
+  solution references.
+- A change-aware Lambda classifier that can compare configs with task
+  descriptions using Amazon Bedrock.
+- A read-only HTTP API with `GET /tasks`, restricted by CORS to the CloudFront
+  website origin.
 
 The client source remains in `fortiget-client`. The standalone
 `infra/scripts/fetch-backups.ts` utility is kept as a reference and is not
 connected to or deployed by this stack.
 
-## Current limitations
+## Configuration and task storage
 
-The classifier and catalog Lambda handlers are explicit placeholders; they do
-not yet classify files or return catalog data. The classifier currently raises
-an error when an uploaded object triggers it, and the API returns HTTP 501.
-Uploads are stored in S3, but the catalog is not populated until the
-classification handler is implemented.
+The retained, encrypted `FilesBucket` uses this layout:
 
-VPN connectivity and scheduled FortiGate fetching, user authentication,
-payments, and pushing files to remote devices are not included. The catalog
-API is currently unauthenticated and read-only; do not put sensitive data in
-catalog metadata until the access model is implemented.
+- `baseline/default.yaml`: the baseline config used for comparisons.
+- `candidates/<object-name>.yaml`: configs eligible for classification and
+  pruning.
+
+The retained, encrypted `TasksBucket` stores one UTF-8 task description per
+object. Each object's key is its task ID (for example, `configure-vlan`), and
+its body is the task description.
+
+The classifier reconciles one `TaskCatalog` row per task. The public API reads
+only that table and returns task IDs and descriptions. The separate private
+`Solutions` table stores the winning config object's S3 key, assessment,
+fingerprint, and status; neither the API nor its IAM role can read it or either
+S3 bucket.
+
+## Classifier schedule and pruning
+
+The classifier schedule defaults to `never`, so no EventBridge rule is
+created and there is no scheduled invocation cost. To enable it, pass a CDK
+context value such as:
+
+```sh
+npx cdk deploy -c classifierSchedule='rate(1 day)'
+```
+
+The setting accepts `never`, EventBridge `rate(...)`, or six-field `cron(...)`
+expressions. Choose a frequency appropriate for the expected input changes and
+review the current Lambda, DynamoDB, S3, and Bedrock pricing before enabling it.
+
+On each invocation the classifier validates the task manifest and baseline,
+updates task metadata and private solution records, and uses Bedrock only when
+ranking multiple candidates is needed. It skips model calls for unchanged
+inputs and selects a sole candidate directly. Baseline-relative config diffs
+are sent to Bedrock with credential-like values redacted; candidate S3 keys
+are not sent to the model. After all task and solution writes succeed, unused
+objects under `candidates/` are pruned. Keep only configs intended for this
+managed candidate set in that prefix.
+
+The public API is currently unauthenticated; CORS is not an authorization
+boundary. It exposes task IDs and descriptions only. Do not put sensitive
+information in task descriptions. VPN connectivity, user authentication,
+payments, and pushing files to remote devices are not included.
+
+## Configuration administrator access
+
+The stack outputs `ConfigAdminRoleArn`. The role can list, upload, download,
+and delete objects in `FilesBucket` only; it has no task-bucket, table, or
+Bedrock permissions. An AWS account administrator must grant the intended
+same-account operator role or user `sts:AssumeRole` permission for this ARN.
+The operator can then assume it with:
+
+```sh
+aws sts assume-role \
+  --role-arn <ConfigAdminRoleArn> \
+  --role-session-name fortiget-config-admin
+```
+
+Use the returned temporary credentials with the AWS CLI or SDK to manage
+`FilesBucket`. Limit the `sts:AssumeRole` grant to the intended operators.
 
 ## Standalone backup fetcher
 
@@ -83,21 +133,24 @@ Override it at deployment with:
 npx cdk deploy --parameters <stack-name>:BedrockModelId=<model-id>
 ```
 
-The site bucket is deleted with the stack. The file bucket and catalog table
-are retained to protect uploaded files and metadata; `cdk destroy` does not
-remove them, so clean them up separately if they are no longer needed.
+The site bucket is deleted with the stack. Both data buckets and both DynamoDB
+tables are retained; `cdk destroy` does not remove them, so clean them up
+separately if they are no longer needed.
 
 ## Cost and security notes
 
 The stack uses on-demand DynamoDB billing and CloudFront's `PriceClass_100`,
 but AWS Free Tier eligibility is not guaranteed. File storage, CloudFront
 traffic, API/Lambda usage, and especially Bedrock model invocations can incur
-charges. Review current regional pricing and configure AWS Budgets before
-production use.
+charges. The classifier schedule is disabled by default; when enabled, unchanged
+inputs skip ranking calls and tasks with one candidate do not invoke Bedrock.
+Review current regional pricing and configure AWS Budgets before production
+use.
 
-The file bucket is private and encrypted at rest. Lambda permissions are
-scoped to the resources and actions each handler needs. The API has only GET
-routes, but has no authentication yet.
+Both data buckets are private, encrypted at rest, and enforce TLS. Lambda
+permissions are scoped to the resources and actions each handler needs. The
+classifier can delete only objects under `candidates/`; the API can scan only
+`TaskCatalog` and has no access to configs, solution references, or Bedrock.
 
 ## GitHub Actions verification
 
