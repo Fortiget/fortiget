@@ -8,6 +8,16 @@ export default defineConfig({
     react(),
     babel({ presets: [reactCompilerPreset()] })
   ],
+  server: process.env.FORTIGET_API_URL
+    ? {
+        proxy: {
+          '/api': {
+            target: process.env.FORTIGET_API_URL,
+            changeOrigin: true,
+          },
+        },
+      }
+    : undefined,
   test: {
     environment: 'jsdom',
     coverage: {

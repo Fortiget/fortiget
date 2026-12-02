@@ -9,7 +9,6 @@ import { join } from 'node:path';
 
 export interface CatalogApiProps {
   taskCatalog: dynamodb.Table;
-  websiteOrigin: string;
 }
 
 export class CatalogApi extends Construct {
@@ -40,19 +39,13 @@ export class CatalogApi extends Construct {
       }),
     );
 
-    this.api = new apigwv2.HttpApi(this, 'HttpApi', {
-      corsPreflight: {
-        allowOrigins: [props.websiteOrigin],
-        allowMethods: [apigwv2.CorsHttpMethod.GET],
-        allowHeaders: ['content-type'],
-      },
-    });
+    this.api = new apigwv2.HttpApi(this, 'HttpApi');
     const catalogIntegration = new integrations.HttpLambdaIntegration(
       'Integration',
       catalogFunction,
     );
     this.api.addRoutes({
-      path: '/tasks',
+      path: '/api/tasks',
       methods: [apigwv2.HttpMethod.GET],
       integration: catalogIntegration,
     });

@@ -1,4 +1,6 @@
 import * as cdk from 'aws-cdk-lib';
+import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
+import * as origins from 'aws-cdk-lib/aws-cloudfront-origins';
 import { Construct } from 'constructs';
 import { CatalogApi } from './constructs/catalog-api';
 import { ConfigAdmin } from './constructs/config-admin';
@@ -33,8 +35,20 @@ export class InfraStack extends cdk.Stack {
 
     const catalogApi = new CatalogApi(this, 'CatalogApi', {
       taskCatalog: fileStorage.taskCatalog,
-      websiteOrigin: `https://${website.distribution.distributionDomainName}`,
     });
+
+    website.distribution.addBehavior(
+      '/api/*',
+      new origins.HttpOrigin(
+        `${catalogApi.api.apiId}.execute-api.${cdk.Aws.REGION}.amazonaws.com`,
+      ),
+      {
+        allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+        cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+        viewerProtocolPolicy:
+          cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+      },
+    );
 
     const configAdmin = new ConfigAdmin(this, 'ConfigAdmin', {
       filesBucket: fileStorage.filesBucket,

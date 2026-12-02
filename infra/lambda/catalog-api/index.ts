@@ -50,7 +50,7 @@ export function createHandler({
   return async (event?: ApiEvent): Promise<ApiResponse> => {
     const path = event?.rawPath ?? event?.requestContext?.http?.path;
     const method = event?.requestContext?.http?.method;
-    if (path !== '/tasks') {
+    if (path !== '/api/tasks') {
       return jsonResponse(404, { error: 'not_found' });
     }
     if (method !== 'GET') {
