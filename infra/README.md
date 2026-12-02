@@ -10,8 +10,8 @@ foundation for private configuration recommendations:
   solution references.
 - A change-aware Lambda classifier that can compare configs with task
   descriptions using Amazon Bedrock.
-- A read-only HTTP API with `GET /tasks`, restricted by CORS to the CloudFront
-  website origin.
+- A public, read-only HTTP API at `GET /api/tasks`, routed through CloudFront
+  under the same origin as the website.
 
 The client source remains in `fortiget-client`. The standalone
 `infra/scripts/fetch-backups.ts` utility is kept as a reference and is not
@@ -34,6 +34,25 @@ only that table and returns task IDs and descriptions. The separate private
 `Solutions` table stores the winning config object's S3 key, assessment,
 fingerprint, and status; neither the API nor its IAM role can read it or either
 S3 bucket.
+
+The website calls `GET /api/tasks`, which returns only task IDs and
+descriptions. CloudFront forwards `/api/*` to API Gateway without caching, so
+catalogue changes do not remain stale in the website cache. The API is also
+publicly reachable through its API Gateway URL; it has no CORS configuration
+because same-origin website requests do not need it. CORS is not an
+authorization boundary.
+
+For local client development against the deployed API Gateway, run Vite with
+the API base URL:
+
+```sh
+cd fortiget-client
+FORTIGET_API_URL=https://API_ID.execute-api.REGION.amazonaws.com npm run dev
+```
+
+Replace `API_ID` and `REGION` with the values from the stack's `ApiUrl`
+output. The Vite proxy forwards `/api/tasks` to that base URL. Production
+builds use the same-origin CloudFront route and do not embed the API URL.
 
 ## Classifier schedule and pruning
 
@@ -58,10 +77,10 @@ are not sent to the model. After all task and solution writes succeed, unused
 objects under `candidates/` are pruned. Keep only configs intended for this
 managed candidate set in that prefix.
 
-The public API is currently unauthenticated; CORS is not an authorization
-boundary. It exposes task IDs and descriptions only. Do not put sensitive
-information in task descriptions. VPN connectivity, user authentication,
-payments, and pushing files to remote devices are not included.
+The public API is unauthenticated and exposes task IDs and descriptions only.
+Do not put sensitive information in task descriptions. VPN connectivity, user
+authentication, payments, and pushing files to remote devices are not
+included.
 
 ## Configuration administrator access
 

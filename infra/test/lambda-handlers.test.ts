@@ -71,7 +71,7 @@ describe('Lambda handlers', () => {
 
     await expect(
       handler({
-        rawPath: '/tasks',
+        rawPath: '/api/tasks',
         requestContext: { http: { method: 'GET' } },
       }),
     ).resolves.toEqual({

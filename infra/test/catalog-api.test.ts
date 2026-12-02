@@ -12,7 +12,7 @@ function asDynamoClient(client: { send: jest.Mock }): DocumentClient {
   return client as unknown as DocumentClient;
 }
 
-const request = (rawPath = '/tasks', method = 'GET') => ({
+const request = (rawPath = '/api/tasks', method = 'GET') => ({
   rawPath,
   requestContext: { http: { method } },
 });
@@ -85,17 +85,21 @@ describe('task catalogue API', () => {
       statusCode: 404,
       body: JSON.stringify({ error: 'not_found' }),
     });
+    await expect(handler(request('/tasks'))).resolves.toMatchObject({
+      statusCode: 404,
+      body: JSON.stringify({ error: 'not_found' }),
+    });
     await expect(handler(undefined)).resolves.toMatchObject({
       statusCode: 404,
       body: JSON.stringify({ error: 'not_found' }),
     });
-    await expect(handler(request('/tasks', 'POST'))).resolves.toMatchObject({
+    await expect(handler(request('/api/tasks', 'POST'))).resolves.toMatchObject({
       statusCode: 405,
       body: JSON.stringify({ error: 'method_not_allowed' }),
     });
     await expect(
       handler({
-        requestContext: { http: { path: '/tasks', method: 'GET' } },
+        requestContext: { http: { path: '/api/tasks', method: 'GET' } },
       }),
     ).resolves.toMatchObject({
       statusCode: 200,

@@ -1,4 +1,5 @@
 import * as cdk from 'aws-cdk-lib';
+import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { InfraStack } from '../lib/infra-stack';
 
@@ -251,26 +252,21 @@ describe('InfraStack', () => {
     }
   });
 
-  test('serves only GET /tasks with CORS restricted to the website', () => {
+  test('serves only GET /api/tasks without a CORS dependency', () => {
     template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       ProtocolType: 'HTTP',
-      CorsConfiguration: Match.objectLike({
-        AllowMethods: ['GET'],
-        AllowOrigins: Match.anyValue(),
-      }),
     });
     const apiResources = template.findResources(
       'AWS::ApiGatewayV2::Api',
     ) as Record<
       string,
-      { Properties: { CorsConfiguration: { AllowOrigins: unknown[] } } }
+      { Properties: { CorsConfiguration?: unknown } }
     >;
-    const allowedOrigins =
-      Object.values(apiResources)[0].Properties.CorsConfiguration.AllowOrigins;
-    expect(allowedOrigins).toHaveLength(1);
-    expect(JSON.stringify(allowedOrigins[0])).toContain('SiteDistribution');
+    expect(
+      Object.values(apiResources)[0].Properties.CorsConfiguration,
+    ).toBeUndefined();
     template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
-      RouteKey: 'GET /tasks',
+      RouteKey: 'GET /api/tasks',
       AuthorizationType: 'NONE',
     });
     template.resourceCountIs('AWS::ApiGatewayV2::Route', 1);
@@ -280,6 +276,57 @@ describe('InfraStack', () => {
         PriceClass: 'PriceClass_100',
       }),
     });
+  });
+
+  test('routes /api/* to the uncached HTTPS API origin and retains the S3 default', () => {
+    const distributions = template.findResources(
+      'AWS::CloudFront::Distribution',
+    ) as Record<
+      string,
+      {
+        Properties: {
+          DistributionConfig: {
+            CacheBehaviors?: Array<{
+              AllowedMethods: string[];
+              CachePolicyId: string;
+              PathPattern: string;
+              TargetOriginId: string;
+            }>;
+            DefaultCacheBehavior: { TargetOriginId: string };
+            Origins: Array<{
+              CustomOriginConfig?: { OriginProtocolPolicy: string };
+              DomainName: unknown;
+              Id: string;
+              OriginAccessControlId?: unknown;
+            }>;
+          };
+        };
+      }
+    >;
+    const distribution = Object.values(distributions)[0];
+    const config = distribution.Properties.DistributionConfig;
+    const apiBehavior = config.CacheBehaviors?.find(
+      ({ PathPattern }) => PathPattern === '/api/*',
+    );
+
+    expect(apiBehavior).toBeDefined();
+    expect(apiBehavior?.AllowedMethods).toEqual(['GET', 'HEAD']);
+    expect(apiBehavior?.CachePolicyId).toBe(
+      cloudfront.CachePolicy.CACHING_DISABLED.cachePolicyId,
+    );
+
+    const apiOrigin = config.Origins.find(
+      ({ Id }) => Id === apiBehavior?.TargetOriginId,
+    );
+    expect(JSON.stringify(apiOrigin?.DomainName)).toContain('execute-api');
+    expect(apiOrigin?.CustomOriginConfig?.OriginProtocolPolicy).toBe(
+      'https-only',
+    );
+
+    const defaultOrigin = config.Origins.find(
+      ({ Id }) => Id === config.DefaultCacheBehavior.TargetOriginId,
+    );
+    expect(defaultOrigin?.OriginAccessControlId).toBeDefined();
   });
 
   test('limits task API Lambda access to task metadata only', () => {
@@ -331,6 +378,10 @@ describe('InfraStack', () => {
       .flatMap(
         ({ Properties }) => Properties.PolicyDocument.Statement,
       );
+    const catalogActions = catalogStatements.flatMap(({ Action }) =>
+      Array.isArray(Action) ? Action : [Action],
+    );
+    expect(catalogActions).toEqual(['dynamodb:Scan']);
     const hasAction = (action: string) =>
       catalogStatements.some(({ Action }) =>
         Array.isArray(Action) ? Action.includes(action) : Action === action,

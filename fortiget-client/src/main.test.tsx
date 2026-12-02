@@ -1,14 +1,26 @@
 import { screen } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 
-it('mounts the app into the root element', async () => {
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+it('mounts the task list into the root element', async () => {
   document.body.innerHTML = '<div id="root"></div>'
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ tasks: [] }), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    ),
+  )
 
   await import('./main.tsx')
 
   expect(
-    (await screen.findByRole('heading', { name: 'Get started' })).textContent,
-  ).toBe('Get started')
+    (await screen.findByRole('heading', { name: 'Available tasks' })).textContent,
+  ).toBe('Available tasks')
 })
 
 it('fails clearly when the root element is missing', async () => {
