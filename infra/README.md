@@ -13,8 +13,9 @@ architecture:
 - A read-only HTTP API with `GET /files` and `GET /categories`, restricted by
   CORS to the CloudFront website origin.
 
-The client source remains in `fortiget-client`. Existing scripts remain in
-`scripts` and are not deployed by this stack.
+The client source remains in `fortiget-client`. The standalone
+`infra/scripts/fetch-backups.ts` utility is kept as a reference and is not
+connected to or deployed by this stack.
 
 ## Current limitations
 
@@ -28,6 +29,15 @@ VPN connectivity and scheduled FortiGate fetching, user authentication,
 payments, and pushing files to remote devices are not included. The catalog
 API is currently unauthenticated and read-only; do not put sensitive data in
 catalog metadata until the access model is implemented.
+
+## Standalone backup fetcher
+
+The backup-fetch CLI is available from `infra/` and is not invoked by the CDK
+app:
+
+```sh
+npm run fetch-backups -- --help
+```
 
 ## Requirements
 
