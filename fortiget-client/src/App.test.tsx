@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it } from 'vitest'
-import App from './App.jsx'
+import App from './App.tsx'
 
 it('renders the app and increments the counter', () => {
   render(<App />)
