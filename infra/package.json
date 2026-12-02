@@ -5,7 +5,8 @@
     "build": "tsc",
     "test": "jest",
     "test:coverage": "jest --coverage",
-    "test:backups:coverage": "c8 --all --src ../scripts --include '**/scripts/fetch-backups.ts' --allowExternal --100 node --import tsx --test ../scripts/test/fetch-backups.test.ts"
+    "test:backups:coverage": "c8 --all --src scripts --include scripts/fetch-backups.ts --100 node --import tsx --test scripts/test/fetch-backups.test.ts",
+    "fetch-backups": "tsx scripts/fetch-backups.ts"
   },
   "devDependencies": {
     "@swc/core": "^1.15.0",

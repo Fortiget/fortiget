@@ -132,6 +132,30 @@ describe('InfraStack', () => {
     );
   });
 
+  test('packages Lambda handlers from asset files instead of inline source', () => {
+    const functions = Object.values(
+      template.findResources('AWS::Lambda::Function'),
+    ).filter(
+      (resource) => resource.Properties.Runtime === 'nodejs22.x',
+    ) as Array<{
+      Properties: {
+        Code: {
+          S3Bucket?: unknown;
+          S3Key?: unknown;
+          ZipFile?: unknown;
+        };
+        Runtime: string;
+      };
+    }>;
+
+    expect(functions).toHaveLength(2);
+    for (const { Properties: { Code } } of functions) {
+      expect(Code.S3Bucket).toBeDefined();
+      expect(Code.S3Key).toBeDefined();
+      expect(Code.ZipFile).toBeUndefined();
+    }
+  });
+
   test('serves a GET-only catalog API with CORS restricted to the website', () => {
     template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       ProtocolType: 'HTTP',

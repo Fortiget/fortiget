@@ -5,6 +5,7 @@ import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3n from 'aws-cdk-lib/aws-s3-notifications';
 import { Construct } from 'constructs';
+import { join } from 'node:path';
 
 export interface FileClassifierProps {
   filesBucket: s3.Bucket;
@@ -19,11 +20,9 @@ export class FileClassifier extends Construct {
     const classifierFunction = new lambda.Function(this, 'Function', {
       runtime: lambda.Runtime.NODEJS_22_X,
       handler: 'index.handler',
-      code: lambda.Code.fromInline(`
-exports.handler = async () => {
-  throw new Error('File classification handler is not implemented.');
-};
-`),
+      code: lambda.Code.fromAsset(
+        join(__dirname, '../../lambda/file-classifier'),
+      ),
       timeout: cdk.Duration.seconds(30),
       environment: {
         FILES_BUCKET_NAME: props.filesBucket.bucketName,

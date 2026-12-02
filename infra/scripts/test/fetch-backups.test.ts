@@ -22,9 +22,9 @@ import {
 
 const repositoryRoot = path.resolve(process.cwd(), '..');
 const infraDirectory = path.join(repositoryRoot, 'infra');
-const scriptPath = path.join(repositoryRoot, 'scripts', 'fetch-backups.ts');
+const scriptPath = path.join(infraDirectory, 'scripts', 'fetch-backups.ts');
 const defaultConfigPath = path.join(
-  repositoryRoot,
+  infraDirectory,
   'scripts',
   'config',
   'fortiget.json',

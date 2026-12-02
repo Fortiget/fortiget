@@ -4,6 +4,7 @@ import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import { Construct } from 'constructs';
+import { join } from 'node:path';
 
 export interface CatalogApiProps {
   fileCatalog: dynamodb.Table;
@@ -19,13 +20,9 @@ export class CatalogApi extends Construct {
     const catalogFunction = new lambda.Function(this, 'Function', {
       runtime: lambda.Runtime.NODEJS_22_X,
       handler: 'index.handler',
-      code: lambda.Code.fromInline(`
-exports.handler = async () => ({
-  statusCode: 501,
-  headers: { 'content-type': 'application/json' },
-  body: JSON.stringify({ error: 'not_implemented' }),
-});
-`),
+      code: lambda.Code.fromAsset(
+        join(__dirname, '../../lambda/catalog-api'),
+      ),
       environment: {
         FILE_CATALOG_TABLE_NAME: props.fileCatalog.tableName,
         CATALOG_INDEX_NAME: 'ByCategory',
