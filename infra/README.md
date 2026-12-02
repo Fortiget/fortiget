@@ -89,6 +89,13 @@ The file bucket is private and encrypted at rest. Lambda permissions are
 scoped to the resources and actions each handler needs. The API has only GET
 routes, but has no authentication yet.
 
+## GitHub Actions verification
+
+`../.github/workflows/verify.yml` runs client tests with coverage, client build
+and lint, infrastructure build and coverage tests, backup-fetch coverage, and
+CDK synthesis on pull requests and pushes. It uses read-only repository
+permissions and does not require AWS credentials or deploy.
+
 ## GitHub Actions deployment
 
 `../.github/workflows/deploy.yml` builds and tests the client and

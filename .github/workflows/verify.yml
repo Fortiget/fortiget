@@ -1,0 +1,58 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            fortiget-client/package-lock.json
+            infra/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: fortiget-client
+        run: npm ci
+
+      - name: Test client coverage
+        working-directory: fortiget-client
+        run: npm run test:coverage
+
+      - name: Build client
+        working-directory: fortiget-client
+        run: npm run build
+
+      - name: Lint client
+        working-directory: fortiget-client
+        run: npm run lint
+
+      - name: Install infrastructure dependencies
+        working-directory: infra
+        run: npm ci
+
+      - name: Build infrastructure
+        working-directory: infra
+        run: npm run build
+
+      - name: Test infrastructure coverage
+        working-directory: infra
+        run: npm run test:coverage
+
+      - name: Test backup-fetch coverage
+        working-directory: infra
+        run: npm run test:backups:coverage
+
+      - name: Synthesize CDK template
+        working-directory: infra
+        run: npx cdk synth
