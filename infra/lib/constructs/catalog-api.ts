@@ -3,12 +3,12 @@ import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
-import * as nodejs from 'aws-cdk-lib/aws-lambda-nodejs';
 import { Construct } from 'constructs';
 import { join } from 'node:path';
 
 export interface CatalogApiProps {
-  taskCatalog: dynamodb.Table;
+  fileCatalog: dynamodb.Table;
+  websiteOrigin: string;
 }
 
 export class CatalogApi extends Construct {
@@ -17,35 +17,49 @@ export class CatalogApi extends Construct {
   constructor(scope: Construct, id: string, props: CatalogApiProps) {
     super(scope, id);
 
-    const catalogFunction = new nodejs.NodejsFunction(this, 'Function', {
+    const catalogFunction = new lambda.Function(this, 'Function', {
       runtime: lambda.Runtime.NODEJS_22_X,
       handler: 'index.handler',
-      entry: join(__dirname, '../../lambda/catalog-api/index.ts'),
-      bundling: {
-        externalModules: [
-          '@aws-sdk/client-dynamodb',
-          '@aws-sdk/lib-dynamodb',
-        ],
-      },
+      code: lambda.Code.fromAsset(
+        join(__dirname, '../../lambda/catalog-api'),
+      ),
       environment: {
-        TASK_CATALOG_TABLE_NAME: props.taskCatalog.tableName,
+        FILE_CATALOG_TABLE_NAME: props.fileCatalog.tableName,
+        CATALOG_INDEX_NAME: 'ByCategory',
       },
     });
 
     catalogFunction.addToRolePolicy(
       new iam.PolicyStatement({
+        actions: ['dynamodb:Query'],
+        resources: [`${props.fileCatalog.tableArn}/index/ByCategory`],
+      }),
+    );
+    catalogFunction.addToRolePolicy(
+      new iam.PolicyStatement({
         actions: ['dynamodb:Scan'],
-        resources: [props.taskCatalog.tableArn],
+        resources: [props.fileCatalog.tableArn],
       }),
     );
 
-    this.api = new apigwv2.HttpApi(this, 'HttpApi');
+    this.api = new apigwv2.HttpApi(this, 'HttpApi', {
+      corsPreflight: {
+        allowOrigins: [props.websiteOrigin],
+        allowMethods: [apigwv2.CorsHttpMethod.GET],
+        allowHeaders: ['content-type'],
+      },
+    });
     const catalogIntegration = new integrations.HttpLambdaIntegration(
       'Integration',
       catalogFunction,
     );
     this.api.addRoutes({
-      path: '/api/tasks',
+      path: '/files',
+      methods: [apigwv2.HttpMethod.GET],
+      integration: catalogIntegration,
+    });
+    this.api.addRoutes({
+      path: '/categories',
       methods: [apigwv2.HttpMethod.GET],
       integration: catalogIntegration,
     });

@@ -9,18 +9,12 @@
     "fetch-backups": "tsx scripts/fetch-backups.ts"
   },
   "devDependencies": {
-    "@aws-sdk/client-bedrock-runtime": "^3.1183.0",
-    "@aws-sdk/client-dynamodb": "^3.1183.0",
-    "@aws-sdk/client-s3": "^3.1183.0",
-    "@aws-sdk/lib-dynamodb": "^3.1183.0",
     "@swc/core": "^1.15.0",
     "@swc/jest": "^0.2.39",
     "@types/jest": "^30",
     "@types/node": "^24.10.1",
     "aws-cdk": "2.1149.0",
     "c8": "^12.0.0",
-    "esbuild": "^0.28.2",
-    "esbuild-register": "^3.6.0",
     "jest": "^30",
     "tsx": "^4.23.0",
     "typescript": "~7.0.2",

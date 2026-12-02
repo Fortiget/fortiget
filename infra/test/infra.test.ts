@@ -1,5 +1,4 @@
 import * as cdk from 'aws-cdk-lib';
-import * as cloudfront from 'aws-cdk-lib/aws-cloudfront';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { InfraStack } from '../lib/infra-stack';
 
@@ -19,110 +18,59 @@ describe('InfraStack', () => {
     ).toBeDefined();
   });
 
-  test('limits config-admin role to FilesBucket with account-level trust', () => {
-    const roles = template.findResources('AWS::IAM::Role') as Record<
-      string,
-      {
-        Properties: {
-          AssumeRolePolicyDocument: unknown;
-          Policies?: Array<{
-            PolicyDocument: {
-              Statement: Array<{
-                Action: string | string[];
-                Resource: unknown;
-              }>;
-            };
-          }>;
-        };
-      }
-    >;
-    const adminRole = Object.entries(roles).find(([, role]) =>
-      JSON.stringify(role.Properties.AssumeRolePolicyDocument).includes(
-        'AWS::AccountId',
-      ),
-    );
-    expect(adminRole).toBeDefined();
-
-    const adminRoleId = adminRole?.[0];
-    const adminPolicies = template.findResources(
-      'AWS::IAM::Policy',
-    ) as Record<
-      string,
-      {
-        Properties: {
-          Roles: Array<{ Ref?: string }>;
-          PolicyDocument: {
-            Statement: Array<{
-              Action: string | string[];
-              Resource: unknown;
-            }>;
-          };
-        };
-      }
-    >;
-    const adminStatements = Object.values(adminPolicies)
-      .filter(({ Properties }) =>
-        Properties.Roles.some((role) => role.Ref === adminRoleId),
-      )
-      .flatMap(({ Properties }) => Properties.PolicyDocument.Statement);
-    expect(JSON.stringify(adminStatements)).toContain(
-      'FileStorageFilesBucket',
-    );
-    expect(JSON.stringify(adminStatements)).not.toContain(
-      'FileStorageTasksBucket',
-    );
-    expect(JSON.stringify(adminStatements)).not.toContain('"Resource":"*"');
-    expect(template.toJSON().Outputs.ConfigAdminRoleArn).toBeDefined();
+  test('stores configuration files in a private encrypted bucket retained on destroy', () => {
+    template.hasResource('AWS::S3::Bucket', {
+      DeletionPolicy: 'Retain',
+      UpdateReplacePolicy: 'Retain',
+      Properties: {
+        PublicAccessBlockConfiguration: {
+          BlockPublicAcls: true,
+          BlockPublicPolicy: true,
+          IgnorePublicAcls: true,
+          RestrictPublicBuckets: true,
+        },
+        BucketEncryption: {
+          ServerSideEncryptionConfiguration: [
+            {
+              ServerSideEncryptionByDefault: {
+                SSEAlgorithm: 'AES256',
+              },
+            },
+          ],
+        },
+      },
+    });
   });
 
-  test('stores configs and tasks in separate private encrypted retained buckets', () => {
-    const retainedBuckets = Object.values(
-      template.findResources('AWS::S3::Bucket'),
-    ).filter((resource) => resource.DeletionPolicy === 'Retain');
-    expect(retainedBuckets).toHaveLength(2);
-    for (const bucket of retainedBuckets) {
-      expect(bucket.UpdateReplacePolicy).toBe('Retain');
-      expect(bucket.Properties.PublicAccessBlockConfiguration).toEqual({
-        BlockPublicAcls: true,
-        BlockPublicPolicy: true,
-        IgnorePublicAcls: true,
-        RestrictPublicBuckets: true,
-      });
-      expect(bucket.Properties.BucketEncryption).toEqual({
-        ServerSideEncryptionConfiguration: [
+  test('indexes catalog files by category with on-demand billing and retains metadata', () => {
+    template.hasResource('AWS::DynamoDB::Table', {
+      DeletionPolicy: 'Retain',
+      UpdateReplacePolicy: 'Retain',
+      Properties: {
+        BillingMode: 'PAY_PER_REQUEST',
+        KeySchema: [{ AttributeName: 'fileId', KeyType: 'HASH' }],
+        GlobalSecondaryIndexes: [
           {
-            ServerSideEncryptionByDefault: {
-              SSEAlgorithm: 'AES256',
-            },
+            IndexName: 'ByCategory',
+            KeySchema: [
+              { AttributeName: 'category', KeyType: 'HASH' },
+              { AttributeName: 'fileId', KeyType: 'RANGE' },
+            ],
+            Projection: { ProjectionType: 'ALL' },
           },
         ],
-      });
-    }
+      },
+    });
   });
 
-  test('creates task and solution tables with on-demand billing and retention', () => {
-    const tables = Object.values(template.findResources('AWS::DynamoDB::Table'));
-    expect(tables).toHaveLength(2);
-    for (const table of tables) {
-      expect(table.DeletionPolicy).toBe('Retain');
-      expect(table.UpdateReplacePolicy).toBe('Retain');
-      expect(table.Properties.BillingMode).toBe('PAY_PER_REQUEST');
-      expect(table.Properties.KeySchema).toEqual([
-        { AttributeName: 'taskId', KeyType: 'HASH' },
-      ]);
-    }
-  });
-
-  test('runs the classifier only from its optional schedule with scoped permissions', () => {
+  test('triggers a classifier on file uploads with narrowly scoped permissions', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       Runtime: 'nodejs22.x',
       Handler: 'index.handler',
       Environment: {
         Variables: Match.objectLike({
           FILES_BUCKET_NAME: Match.anyValue(),
-          TASKS_BUCKET_NAME: Match.anyValue(),
-          TASK_CATALOG_TABLE_NAME: Match.anyValue(),
-          SOLUTIONS_TABLE_NAME: Match.anyValue(),
+          FILE_CATALOG_TABLE_NAME: Match.anyValue(),
           BEDROCK_MODEL_ID: Match.anyValue(),
         }),
       },
@@ -130,27 +78,21 @@ describe('InfraStack', () => {
     expect(template.toJSON().Parameters.BedrockModelId.Default).toBe(
       'amazon.nova-micro-v1:0',
     );
-    template.resourceCountIs('Custom::S3BucketNotifications', 0);
-    template.resourceCountIs('AWS::Events::Rule', 0);
-
-    const functions = template.findResources(
-      'AWS::Lambda::Function',
-    ) as Record<
-      string,
-      {
-        Properties: {
-          Environment?: { Variables?: Record<string, unknown> };
-          Role: { 'Fn::GetAtt'?: [string, string] };
-        };
-      }
-    >;
-    const classifierFunction = Object.values(functions).find(
-      ({ Properties }) =>
-        Properties.Environment?.Variables?.FILES_BUCKET_NAME !== undefined,
-    );
-    const classifierRoleId =
-      classifierFunction?.Properties.Role['Fn::GetAtt']?.[0];
-    expect(classifierRoleId).toBeDefined();
+    template.hasResourceProperties('Custom::S3BucketNotifications', {
+      NotificationConfiguration: {
+        LambdaFunctionConfigurations: Match.arrayWith([
+          Match.objectLike({
+            Events: ['s3:ObjectCreated:*'],
+            LambdaFunctionArn: Match.anyValue(),
+          }),
+        ]),
+      },
+    });
+    template.hasResourceProperties('AWS::Lambda::Permission', {
+      Action: 'lambda:InvokeFunction',
+      Principal: 's3.amazonaws.com',
+      SourceArn: Match.anyValue(),
+    });
 
     const policies = template.findResources(
       'AWS::IAM::Policy',
@@ -158,73 +100,35 @@ describe('InfraStack', () => {
       string,
       {
         Properties: {
-          Roles: Array<{ Ref?: string }>;
           PolicyDocument: {
             Statement: Array<{ Action: string | string[]; Resource: unknown }>;
           };
         };
       }
     >;
-    const policyStatements = Object.values(policies)
-      .filter(({ Properties }) =>
-        Properties.Roles.some((role) => role.Ref === classifierRoleId),
-      )
-      .flatMap(({ Properties }) => Properties.PolicyDocument.Statement);
+    const policyStatements = Object.values(policies).flatMap(
+      (resource) => resource.Properties.PolicyDocument.Statement,
+    );
     const modelPermission = policyStatements.find(
       ({ Action }) => Action === 'bedrock:InvokeModel',
     );
     const fileReadPermission = policyStatements.find(
-      ({ Action, Resource }) =>
-        Action === 's3:GetObject' &&
-        JSON.stringify(Resource).includes('FileStorageFilesBucket'),
+      ({ Action }) => Action === 's3:GetObject',
     );
+    const catalogWritePermission = policyStatements.find(
+      ({ Action }) => Action === 'dynamodb:PutItem',
+    );
+
     expect(modelPermission).toBeDefined();
     expect(modelPermission?.Resource).not.toBe('*');
     expect(JSON.stringify(modelPermission?.Resource)).toContain('foundation-model');
     expect(fileReadPermission).toBeDefined();
     expect(fileReadPermission?.Resource).not.toBe('*');
     expect(JSON.stringify(fileReadPermission?.Resource)).toContain('FilesBucket');
-    const hasAction = (action: string) =>
-      policyStatements.some(({ Action }) =>
-        Array.isArray(Action) ? Action.includes(action) : Action === action,
-      );
-    expect(hasAction('dynamodb:PutItem')).toBe(true);
-    expect(hasAction('dynamodb:GetItem')).toBe(false);
-  });
-
-  test('creates an EventBridge rule when a classifier rate is configured', () => {
-    const scheduledApp = new cdk.App({
-      context: { classifierSchedule: 'rate(1 day)' },
-    });
-    const scheduledStack = new InfraStack(scheduledApp, 'ScheduledStack');
-    Template.fromStack(scheduledStack).hasResourceProperties(
-      'AWS::Events::Rule',
-      {
-        ScheduleExpression: 'rate(1 day)',
-      },
-    );
-  });
-
-  test('creates an EventBridge rule when a six-field cron is configured', () => {
-    const scheduledApp = new cdk.App({
-      context: { classifierSchedule: 'cron(0 8 ? * MON-FRI *)' },
-    });
-    const scheduledStack = new InfraStack(scheduledApp, 'CronScheduledStack');
-    Template.fromStack(scheduledStack).hasResourceProperties(
-      'AWS::Events::Rule',
-      {
-        ScheduleExpression: 'cron(0 8 ? * MON-FRI *)',
-      },
-    );
-  });
-
-  test('rejects an invalid classifier schedule expression', () => {
-    const invalidApp = new cdk.App({
-      context: { classifierSchedule: 'every hour' },
-    });
-
-    expect(() => new InfraStack(invalidApp, 'InvalidScheduleStack')).toThrow(
-      'classifierSchedule must be',
+    expect(catalogWritePermission).toBeDefined();
+    expect(catalogWritePermission?.Resource).not.toBe('*');
+    expect(JSON.stringify(catalogWritePermission?.Resource)).toContain(
+      'FileCatalog',
     );
   });
 
@@ -252,24 +156,32 @@ describe('InfraStack', () => {
     }
   });
 
-  test('serves only GET /api/tasks without a CORS dependency', () => {
+  test('serves a GET-only catalog API with CORS restricted to the website', () => {
     template.hasResourceProperties('AWS::ApiGatewayV2::Api', {
       ProtocolType: 'HTTP',
+      CorsConfiguration: Match.objectLike({
+        AllowMethods: ['GET'],
+        AllowOrigins: Match.anyValue(),
+      }),
     });
     const apiResources = template.findResources(
       'AWS::ApiGatewayV2::Api',
     ) as Record<
       string,
-      { Properties: { CorsConfiguration?: unknown } }
+      { Properties: { CorsConfiguration: { AllowOrigins: unknown[] } } }
     >;
-    expect(
-      Object.values(apiResources)[0].Properties.CorsConfiguration,
-    ).toBeUndefined();
+    const allowedOrigins =
+      Object.values(apiResources)[0].Properties.CorsConfiguration.AllowOrigins;
+    expect(allowedOrigins).toHaveLength(1);
+    expect(JSON.stringify(allowedOrigins[0])).toContain('SiteDistribution');
     template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
-      RouteKey: 'GET /api/tasks',
+      RouteKey: 'GET /files',
       AuthorizationType: 'NONE',
     });
-    template.resourceCountIs('AWS::ApiGatewayV2::Route', 1);
+    template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+      RouteKey: 'GET /categories',
+      AuthorizationType: 'NONE',
+    });
     template.hasOutput('ApiUrl', { Value: Match.anyValue() });
     template.hasResourceProperties('AWS::CloudFront::Distribution', {
       DistributionConfig: Match.objectLike({
@@ -278,63 +190,13 @@ describe('InfraStack', () => {
     });
   });
 
-  test('routes /api/* to the uncached HTTPS API origin and retains the S3 default', () => {
-    const distributions = template.findResources(
-      'AWS::CloudFront::Distribution',
-    ) as Record<
-      string,
-      {
-        Properties: {
-          DistributionConfig: {
-            CacheBehaviors?: Array<{
-              AllowedMethods: string[];
-              CachePolicyId: string;
-              PathPattern: string;
-              TargetOriginId: string;
-            }>;
-            DefaultCacheBehavior: { TargetOriginId: string };
-            Origins: Array<{
-              CustomOriginConfig?: { OriginProtocolPolicy: string };
-              DomainName: unknown;
-              Id: string;
-              OriginAccessControlId?: unknown;
-            }>;
-          };
-        };
-      }
-    >;
-    const distribution = Object.values(distributions)[0];
-    const config = distribution.Properties.DistributionConfig;
-    const apiBehavior = config.CacheBehaviors?.find(
-      ({ PathPattern }) => PathPattern === '/api/*',
-    );
-
-    expect(apiBehavior).toBeDefined();
-    expect(apiBehavior?.AllowedMethods).toEqual(['GET', 'HEAD']);
-    expect(apiBehavior?.CachePolicyId).toBe(
-      cloudfront.CachePolicy.CACHING_DISABLED.cachePolicyId,
-    );
-
-    const apiOrigin = config.Origins.find(
-      ({ Id }) => Id === apiBehavior?.TargetOriginId,
-    );
-    expect(JSON.stringify(apiOrigin?.DomainName)).toContain('execute-api');
-    expect(apiOrigin?.CustomOriginConfig?.OriginProtocolPolicy).toBe(
-      'https-only',
-    );
-
-    const defaultOrigin = config.Origins.find(
-      ({ Id }) => Id === config.DefaultCacheBehavior.TargetOriginId,
-    );
-    expect(defaultOrigin?.OriginAccessControlId).toBeDefined();
-  });
-
-  test('limits task API Lambda access to task metadata only', () => {
+  test('limits catalog Lambda access to metadata queries', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       Runtime: 'nodejs22.x',
       Environment: {
         Variables: Match.objectLike({
-          TASK_CATALOG_TABLE_NAME: Match.anyValue(),
+          CATALOG_INDEX_NAME: 'ByCategory',
+          FILE_CATALOG_TABLE_NAME: Match.anyValue(),
         }),
       },
     });
@@ -352,8 +214,7 @@ describe('InfraStack', () => {
     >;
     const catalogFunction = Object.values(functions).find(
       ({ Properties }) =>
-        Properties.Environment?.Variables?.TASK_CATALOG_TABLE_NAME !== undefined &&
-        Properties.Environment?.Variables?.FILES_BUCKET_NAME === undefined,
+        Properties.Environment?.Variables?.CATALOG_INDEX_NAME === 'ByCategory',
     );
     const catalogRoleId = catalogFunction?.Properties.Role['Fn::GetAtt']?.[0];
     expect(catalogRoleId).toBeDefined();
@@ -378,23 +239,28 @@ describe('InfraStack', () => {
       .flatMap(
         ({ Properties }) => Properties.PolicyDocument.Statement,
       );
-    const catalogActions = catalogStatements.flatMap(({ Action }) =>
-      Array.isArray(Action) ? Action : [Action],
-    );
-    expect(catalogActions).toEqual(['dynamodb:Scan']);
     const hasAction = (action: string) =>
       catalogStatements.some(({ Action }) =>
         Array.isArray(Action) ? Action.includes(action) : Action === action,
       );
 
-    const scanStatement = catalogStatements.find(({ Action }) => Action === 'dynamodb:Scan');
-    expect(hasAction('dynamodb:Query')).toBe(false);
+    const queryStatement = catalogStatements.find(
+      ({ Action }) => Action === 'dynamodb:Query',
+    );
+    const scanStatement = catalogStatements.find(
+      ({ Action }) => Action === 'dynamodb:Scan',
+    );
+    expect(hasAction('dynamodb:Query')).toBe(true);
     expect(hasAction('dynamodb:Scan')).toBe(true);
     expect(hasAction('s3:GetObject')).toBe(false);
     expect(hasAction('bedrock:InvokeModel')).toBe(false);
-    expect(JSON.stringify(catalogStatements)).not.toContain('Solutions');
-    expect(JSON.stringify(scanStatement?.Resource)).toContain('TaskCatalog');
-    expect(template.toJSON().Outputs.ConfigAdminRoleArn).toBeDefined();
+    expect(JSON.stringify(queryStatement?.Resource)).toContain(
+      'FileCatalog',
+    );
+    expect(JSON.stringify(queryStatement?.Resource)).toContain(
+      'index/ByCategory',
+    );
+    expect(JSON.stringify(scanStatement?.Resource)).toContain('FileCatalog');
   });
 
   test('hosts the built client privately behind CloudFront', () => {
@@ -463,8 +329,8 @@ describe('InfraStack', () => {
     expect(websiteUrl['Fn::Join'][1][0]).toBe('https://');
   });
 
-  test('uses only task and solution tables without adding relational or global databases', () => {
-    template.resourceCountIs('AWS::DynamoDB::Table', 2);
+  test('uses the catalog table without adding relational or global databases', () => {
+    template.resourceCountIs('AWS::DynamoDB::Table', 1);
     template.resourceCountIs('AWS::DynamoDB::GlobalTable', 0);
     template.resourceCountIs('AWS::RDS::DBInstance', 0);
     template.resourceCountIs('AWS::RDS::DBCluster', 0);

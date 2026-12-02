@@ -5,9 +5,7 @@ import { Construct } from 'constructs';
 
 export class FileStorage extends Construct {
   readonly filesBucket: s3.Bucket;
-  readonly tasksBucket: s3.Bucket;
-  readonly taskCatalog: dynamodb.Table;
-  readonly solutions: dynamodb.Table;
+  readonly fileCatalog: dynamodb.Table;
 
   constructor(scope: Construct, id: string) {
     super(scope, id);
@@ -19,29 +17,26 @@ export class FileStorage extends Construct {
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
-    this.tasksBucket = new s3.Bucket(this, 'TasksBucket', {
-      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
-      encryption: s3.BucketEncryption.S3_MANAGED,
-      enforceSSL: true,
-      removalPolicy: cdk.RemovalPolicy.RETAIN,
-    });
-
-    this.taskCatalog = new dynamodb.Table(this, 'TaskCatalog', {
+    this.fileCatalog = new dynamodb.Table(this, 'FileCatalog', {
       partitionKey: {
-        name: 'taskId',
+        name: 'fileId',
         type: dynamodb.AttributeType.STRING,
       },
       billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
       removalPolicy: cdk.RemovalPolicy.RETAIN,
     });
 
-    this.solutions = new dynamodb.Table(this, 'Solutions', {
+    this.fileCatalog.addGlobalSecondaryIndex({
+      indexName: 'ByCategory',
       partitionKey: {
-        name: 'taskId',
+        name: 'category',
         type: dynamodb.AttributeType.STRING,
       },
-      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-      removalPolicy: cdk.RemovalPolicy.RETAIN,
+      sortKey: {
+        name: 'fileId',
+        type: dynamodb.AttributeType.STRING,
+      },
+      projectionType: dynamodb.ProjectionType.ALL,
     });
   }
 }
