@@ -82,14 +82,18 @@ git commit -m "test: add client behavior coverage"
 ### Task 2: Run and enforce backup-fetch source coverage
 
 **Files:**
+- Modify: `docs/superpowers/plans/2026-12-02-ci-test-coverage.md`
 - Modify: `infra/package.json`
 - Modify: `infra/package-lock.json`
+- Modify: `scripts/fetch-backups.ts`
 - Modify: `scripts/test/fetch-backups.test.ts`
+- Create: `scripts/package.json`
 - Modify: `infra/README.md`
 
 **Interfaces:**
 - Produces: `npm run test:backups:coverage` from `infra/`, invoking the Node test suite under c8 and enforcing 100% statements, branches, functions, and lines for `../scripts/fetch-backups.ts`.
-- Uses: Existing `tsx` dependency, Node test runner, and test execution with `infra/` as the working directory.
+- Exposes: `mergeConfig(defaults, custom)`, `errorMessage(error)`, `assertRequestSucceeded(response, operation)`, and `runCliIfInvoked(argvPath, filename, args)` for focused edge-case tests; CLI startup remains limited to direct script execution.
+- Uses: Existing `tsx` dependency, Node test runner, and test execution with `infra/` as the working directory. `scripts/package.json` declares the script package as ESM so c8 measures source branches rather than TSX-generated CommonJS interop branches.
 
 - [ ] **Step 1: Add c8 and the backup coverage script**
 
@@ -104,6 +108,8 @@ Expected: the existing five tests pass, while c8 fails the 100% threshold and re
 - [ ] **Step 3: Add tests for uncovered CLI, config, and device-selection behavior**
 
 In `fetch-backups.test.ts`, add tests for a missing option value, an unknown option, invalid JSON/config field types, a missing target file, and no selected devices. Assert nonzero exit status and the corresponding actionable error message.
+
+Add direct unit tests for `mergeConfig` with incomplete defaults and `errorMessage` with a non-`Error` value; these defensive paths cannot be reached through ordinary CLI inputs.
 
 - [ ] **Step 4: Add tests for response, protocol, and output error paths**
 
@@ -126,7 +132,7 @@ Run from `infra/`: `npm run build && npm run test:coverage && npm run test:backu
 Expected: TypeScript build passes, the infrastructure suite retains its 100% gate, and backup coverage passes at 100%.
 
 ```bash
-git add infra/package.json infra/package-lock.json scripts/test/fetch-backups.test.ts infra/README.md
+git add infra/package.json infra/package-lock.json scripts/fetch-backups.ts scripts/test/fetch-backups.test.ts infra/README.md
 git commit -m "test: enforce backup fetch coverage"
 ```
 

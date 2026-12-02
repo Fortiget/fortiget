@@ -41,12 +41,14 @@ From the repository root:
 ```sh
 cd fortiget-client
 npm install
+npm run test:coverage
 npm run build
 
 cd ../infra
 npm install
 npm run build
 npm run test:coverage
+npm run test:backups:coverage
 npx cdk synth
 ```
 
